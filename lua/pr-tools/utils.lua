@@ -1,10 +1,30 @@
 local M = {}
 
-function M.copy_link_macos(html_hex, escaped_md)
+local HTML_ENTITIES = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;" }
+
+--- Escape text for safe interpolation into HTML
+---@param text string
+---@return string
+function M.html_escape(text)
+	return (tostring(text):gsub('[&<>"]', HTML_ENTITIES))
+end
+
+--- Escape text for interpolation into an AppleScript string literal
+---@param text string
+---@return string
+local function applescript_escape(text)
+	return (text:gsub("\\", "\\\\"):gsub('"', '\\"'))
+end
+
+function M.copy_link_macos(html_hex, plain_text)
 	local cmd = "osascript"
 	local args = {
 		"-e",
-		string.format('set the clipboard to {«class HTML»:«data HTML%s», string:"%s"}', html_hex, escaped_md),
+		string.format(
+			'set the clipboard to {«class HTML»:«data HTML%s», string:"%s"}',
+			html_hex,
+			applescript_escape(plain_text)
+		),
 	}
 	vim.loop.spawn(cmd, { args = args }, function(code)
 		if code ~= 0 then
@@ -15,8 +35,7 @@ function M.copy_link_macos(html_hex, escaped_md)
 	end)
 end
 
-function M.copy_link_linux(emoji, md)
-	local clipboard_text = emoji .. " " .. md
+function M.copy_link_linux(clipboard_text)
 	if vim.fn.executable("xclip") == 1 then
 		vim.system({ "xclip", "-selection", "clipboard" }, { stdin = clipboard_text }, function(obj)
 			if obj.code == 0 then
@@ -38,7 +57,7 @@ function M.copy_link_linux(emoji, md)
 	end
 end
 
-function M.copy_link_windows(emoji, md)
+function M.copy_link_windows(clipboard_text)
 	if vim.fn.executable("powershell") == 1 then
 		vim.system({
 			"powershell",
@@ -46,7 +65,7 @@ function M.copy_link_windows(emoji, md)
 			"-NoProfile",
 			"-Command",
 			"Set-Clipboard -Value ([Console]::In.ReadToEnd())",
-		}, { stdin = emoji .. " " .. md }, function(obj)
+		}, { stdin = clipboard_text }, function(obj)
 			if obj.code == 0 then
 				vim.print("PR link copied to clipboard (plain text)")
 			else

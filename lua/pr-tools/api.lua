@@ -48,33 +48,42 @@ function M.create_slack_pr_link(emoji)
 		return
 	end
 
-	-- Build Markdown, HTML, and title
-	local md = string.format("<%s|%s>", pr.url, pr.title)
 	local lines = string.format("+%s -%s", pr.additions, pr.deletions)
-	local html = string.format('<a href="%s">%s</a>', pr.url, pr.title)
 
-	-- Create HTML content and convert to hex
-	local html_content = string.format("%s <code>%s</code> %s", emoji, lines, html)
+	-- Slack only honours pasteboard HTML that looks like a whole document, so
+	-- wrap the link in one rather than putting a bare fragment on the clipboard.
+	local html_content = string.format(
+		'<html><head><meta charset="utf-8"></head><body><!--StartFragment-->'
+			.. '%s <code>%s</code> <a href="%s">%s</a>'
+			.. "<!--EndFragment--></body></html>",
+		utils.html_escape(emoji),
+		utils.html_escape(lines),
+		utils.html_escape(pr.url),
+		utils.html_escape(pr.title)
+	)
+
+	-- Convert HTML content to hex
 	local t = {}
 	for i = 1, #html_content do
 		t[i] = string.format("%02x", html_content:byte(i))
 	end
 	local html_hex = table.concat(t)
 
-	-- Escape quotes for AppleScript
-	local escaped_md = string.format("%s `%s` %s", emoji, lines, md)
-	escaped_md = escaped_md:gsub('"', '\\"')
+	-- Plain text fallback. Slack's "<url|title>" link syntax only works through
+	-- the API; pasted into the composer it shows up as raw text, so send the
+	-- title alongside a bare URL, which Slack linkifies on its own.
+	local plain_text = string.format("%s `%s` %s %s", emoji, lines, pr.title, pr.url)
 
 	-- Detect OS
 	local sysname = (vim.loop.os_uname and vim.loop.os_uname().sysname) or ""
 	sysname = sysname:lower()
 
 	if sysname:find("darwin") then
-		utils.copy_link_macos(html_hex, escaped_md)
+		utils.copy_link_macos(html_hex, plain_text)
 	elseif sysname:find("linux") then
-		utils.copy_link_linux(emoji, md)
+		utils.copy_link_linux(plain_text)
 	elseif sysname:find("windows") then
-		utils.copy_link_windows(emoji, md)
+		utils.copy_link_windows(plain_text)
 	else
 		vim.notify("Unsupported OS for clipboard copy", vim.log.levels.ERROR)
 	end
